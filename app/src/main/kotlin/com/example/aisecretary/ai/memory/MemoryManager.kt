@@ -1,6 +1,6 @@
 package com.example.aisecretary.ai.memory
 
-import com.example.aisecretary.data.local.database.dao.MemoryFactDao
+import com.example.aisecretary.data.local.database.dao.MemoryDao
 import com.example.aisecretary.data.local.database.dao.MessageDao
 import com.example.aisecretary.data.model.MemoryFact
 import com.example.aisecretary.data.model.Message
@@ -8,15 +8,24 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.regex.Pattern
+import javax.inject.Inject
 
-class MemoryManager(
-    private val memoryFactDao: MemoryFactDao,
-    private val messageDao: MessageDao? = null
+/**
+ * Manages the storage and retrieval of memory facts for the AI assistant.
+ * This component handles persisting user preferences, conversation history,
+ * and learned information to provide context-aware responses.
+ *
+ * @property memoryDao Data access object for memory-related database operations
+ * @property messageDao Optional data access object for message history
+ */
+class MemoryManager @Inject constructor(
+    private val memoryDao: MemoryDao,
+    private val messageDao: MessageDao? = null // Optional message history support
 ) {
-    // Enhanced retriever
+    // Enhanced retriever for context-aware memory retrieval
     private val memoryRetriever = MemoryRetriever()
     
-    // Patterns to detect memory statements
+    // Patterns to detect memory statements in natural language
     private val rememberPatterns = listOf(
         Pattern.compile("(?i)remember that (?:my|the) (.+?) (?:is|are) (.+)"),
         Pattern.compile("(?i)save (.+?) as (.+)"),
@@ -42,7 +51,7 @@ class MemoryManager(
                 )
                 
                 // Save to database
-                memoryFactDao.insertMemoryFact(memoryFact)
+                memoryDao.insertMemoryFact(memoryFact)
                 
                 return MemoryDetectionResult(
                     wasMemoryDetected = true,
@@ -53,6 +62,23 @@ class MemoryManager(
         }
         
         return MemoryDetectionResult(wasMemoryDetected = false)
+    }
+    
+    /**
+     * Store a new memory fact in the database.
+     * @param fact The memory fact to store
+     * @return The ID of the newly stored fact
+     */
+    suspend fun storeFact(fact: MemoryFact): Long {
+        return memoryDao.insertMemoryFact(fact)
+    }
+
+    /**
+     * Update an existing memory fact.
+     * @param fact The memory fact to update
+     */
+    suspend fun updateFact(fact: MemoryFact) {
+        memoryDao.updateMemoryFact(fact)
     }
     
     // Detect and extract memory from LLM response
@@ -68,7 +94,7 @@ class MemoryManager(
             )
             
             // Save to database
-            memoryFactDao.insertMemoryFact(memoryFact)
+            memoryDao.insertMemoryFact(memoryFact)
             
             return MemoryDetectionResult(
                 wasMemoryDetected = true,
@@ -91,7 +117,7 @@ class MemoryManager(
                 )
                 
                 // Save to database
-                memoryFactDao.insertMemoryFact(memoryFact)
+                memoryDao.insertMemoryFact(memoryFact)
                 
                 return MemoryDetectionResult(
                     wasMemoryDetected = true,
@@ -154,12 +180,21 @@ class MemoryManager(
         return null
     }
 
-    // Get all memory facts
+    /**
+     * Get all memory facts stored in the database.
+     * @return List of all memory facts
+     */
     suspend fun getAllMemory(): List<MemoryFact> {
-        return memoryFactDao.getAllMemoryFacts().first()
+        return memoryDao.getAllMemoryFacts().first()
     }
 
-    // Get memory facts relevant to a query using enhanced retrieval
+    /**
+     * Get memory facts relevant to a given query.
+     * Uses semantic search and conversation context for enhanced retrieval.
+     * 
+     * @param query The search query
+     * @return List of relevant memory facts
+     */
     suspend fun getRelevantMemory(query: String): List<MemoryFact> {
         val allMemory = getAllMemory()
         
@@ -175,24 +210,21 @@ class MemoryManager(
         )
     }
 
-    // Search memory with a specific query
+    /**
+     * Search memory facts by key pattern.
+     * @param query The search pattern to match against memory fact keys
+     * @return List of matching memory facts
+     */
     suspend fun searchMemory(query: String): List<MemoryFact> {
-        return memoryFactDao.searchMemoryFacts(query).first()
+        return memoryDao.getMemoryFactsByKeyPattern("%$query%").first()
     }
 
-    // Update an existing memory fact
-    suspend fun updateMemory(memoryFact: MemoryFact) {
-        memoryFactDao.updateMemoryFact(memoryFact)
-    }
-
-    // Delete a specific memory fact
+    /**
+     * Delete a specific memory fact by ID.
+     * @param id The ID of the memory fact to delete
+     */
     suspend fun deleteMemory(id: Long) {
-        memoryFactDao.deleteMemoryFact(id)
-    }
-
-    // Clear all memory
-    suspend fun clearAllMemory() {
-        memoryFactDao.deleteAllMemoryFacts()
+        memoryDao.deleteMemoryFactById(id)
     }
 }
 
